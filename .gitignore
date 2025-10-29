@@ -1,0 +1,14 @@
+# Local env files
+.env
+
+# Node/n8n data volumes (binds if used)
+.n8n/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.log
+node_modules/
+
+
+
