@@ -1,14 +1,16 @@
 services:
-  postgres:
+  n8n-internal-db:
     image: postgres:16-alpine
-    container_name: n8n-postgres
+    container_name: n8n-internal-db
     restart: unless-stopped
+    ports:
+      - "${N8N_INTERNAL_DB_HOST_PORT:-5436}:${N8N_INTERNAL_DB_PORT:-5432}"
     environment:
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${N8N_INTERNAL_DB_USER:-n8n}
+      - POSTGRES_PASSWORD=${N8N_INTERNAL_DB_PASSWORD:-n8n}
+      - POSTGRES_DB=${N8N_INTERNAL_DB_DATABASE:-n8n}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - n8n_internal_db_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
       interval: 10s
@@ -20,30 +22,30 @@ services:
     container_name: n8n
     restart: unless-stopped
     depends_on:
-      postgres:
+      n8n-internal-db:
         condition: service_healthy
     ports:
-      - "5678:5678"
+      - "${N8N_HOST_PORT:-5678}:${N8N_PORT:-5678}"
     environment:
       - N8N_HOST=${N8N_HOST}
-      - N8N_PORT=5678
+      - N8N_PORT=${N8N_PORT:-5678}
       - N8N_PROTOCOL=${N8N_PROTOCOL}
       - WEBHOOK_URL=${WEBHOOK_URL}
       - GENERIC_TIMEZONE=${GENERIC_TIMEZONE}
       - TZ=${TZ}
       - DB_TYPE=postgresdb
-      - DB_POSTGRESDB_HOST=postgres
-      - DB_POSTGRESDB_PORT=5432
-      - DB_POSTGRESDB_DATABASE=${POSTGRES_DB}
-      - DB_POSTGRESDB_USER=${POSTGRES_USER}
-      - DB_POSTGRESDB_PASSWORD=${POSTGRES_PASSWORD}
+      - DB_POSTGRESDB_HOST=n8n-internal-db
+      - DB_POSTGRESDB_PORT=${N8N_INTERNAL_DB_PORT:-5432}
+      - DB_POSTGRESDB_DATABASE=${N8N_INTERNAL_DB_DATABASE:-n8n}
+      - DB_POSTGRESDB_USER=${N8N_INTERNAL_DB_USER:-n8n}
+      - DB_POSTGRESDB_PASSWORD=${N8N_INTERNAL_DB_PASSWORD:-n8n}
       - N8N_DIAGNOSTICS_ENABLED=false
       - N8N_HIRING_BANNER_ENABLED=false
       - N8N_PERSONALIZATION_ENABLED=false
     volumes:
       - n8n_data:/home/node/.n8n
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:5678/rest/health', r=>{process.exit(r.statusCode===200?0:1)})"]
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:${N8N_PORT:-5678}/rest/health', r=>{process.exit(r.statusCode===200?0:1)})"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -53,7 +55,7 @@ services:
     container_name: metabase-postgres
     restart: unless-stopped
     ports:
-      - "5433:5432"
+      - "${METABASE_POSTGRES_HOST_PORT:-5433}:${METABASE_POSTGRES_PORT:-5432}"
     environment:
       - POSTGRES_USER=${METABASE_POSTGRES_USER:-metabase}
       - POSTGRES_PASSWORD=${METABASE_POSTGRES_PASSWORD:-metabase_password}
@@ -66,40 +68,64 @@ services:
       timeout: 5s
       retries: 5
 
-  business-postgres:
+  external-db:
     image: postgres:16-alpine
-    container_name: business-postgres
+    container_name: external-db
     restart: unless-stopped
     ports:
-      - "5434:5432"
+      - "${EXTERNAL_DB_HOST_PORT:-5434}:${EXTERNAL_DB_PORT:-5432}"
     environment:
-      - POSTGRES_USER=${BUSINESS_POSTGRES_USER:-business}
-      - POSTGRES_PASSWORD=${BUSINESS_POSTGRES_PASSWORD:-business_password}
-      - POSTGRES_DB=${BUSINESS_POSTGRES_DB:-business}
+      - POSTGRES_USER=${EXTERNAL_DB_USER:-external}
+      - POSTGRES_PASSWORD=${EXTERNAL_DB_PASSWORD:-external_password}
+      - POSTGRES_DB=${EXTERNAL_DB_DATABASE:-external}
     volumes:
-      - business_postgres_data:/var/lib/postgresql/data
-      - ./business-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - external_db_data:/var/lib/postgresql/data
+      - ./external-db-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  store-postgres:
+  twilio-mock-db:
     image: postgres:16-alpine
-    container_name: store-postgres
+    container_name: twilio-mock-db
     restart: unless-stopped
     ports:
-      - "5435:5432"
+      - "${TWILIO_MOCK_DB_HOST_PORT:-5435}:${TWILIO_MOCK_DB_PORT:-5432}"
     environment:
-      - POSTGRES_USER=${STORE_POSTGRES_USER:-store}
-      - POSTGRES_PASSWORD=${STORE_POSTGRES_PASSWORD:-store_password}
-      - POSTGRES_DB=${STORE_POSTGRES_DB:-store}
+      - POSTGRES_USER=${TWILIO_MOCK_POSTGRES_USER:-store}
+      - POSTGRES_PASSWORD=${TWILIO_MOCK_POSTGRES_PASSWORD:-store_password}
+      - POSTGRES_DB=${TWILIO_MOCK_POSTGRES_DB:-store}
     volumes:
-      - store_postgres_data:/var/lib/postgresql/data
-      - ./store-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - twilio_mock_postgres_data:/var/lib/postgresql/data
+      - ./twilio-mock-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  twilio-mock:
+    build:
+      context: ./twilio-mock
+      dockerfile: Dockerfile
+    container_name: twilio-mock
+    restart: unless-stopped
+    depends_on:
+      twilio-mock-db:
+        condition: service_healthy
+    ports:
+      - "${TWILIO_MOCK_HOST_PORT:-3001}:${TWILIO_MOCK_PORT:-3001}"
+    environment:
+      - PORT=${TWILIO_MOCK_PORT:-3001}
+      - DB_HOST=twilio-mock-db
+      - DB_PORT=${TWILIO_MOCK_DB_PORT:-5432}
+      - DB_NAME=${TWILIO_MOCK_POSTGRES_DB:-store}
+      - DB_USER=${TWILIO_MOCK_POSTGRES_USER:-store}
+      - DB_PASSWORD=${TWILIO_MOCK_POSTGRES_PASSWORD:-store_password}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:${TWILIO_MOCK_PORT:-3001}/health', r=>{process.exit(r.statusCode===200?0:1)})"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -112,54 +138,32 @@ services:
       metabase-postgres:
         condition: service_healthy
     ports:
-      - "3000:3000"
+      - "${METABASE_HOST_PORT:-3000}:${METABASE_PORT:-3000}"
     environment:
       - MB_DB_TYPE=postgres
       - MB_DB_DBNAME=${METABASE_POSTGRES_DB:-metabase}
-      - MB_DB_PORT=5432
+      - MB_DB_PORT=${METABASE_POSTGRES_PORT:-5432}
       - MB_DB_USER=${METABASE_POSTGRES_USER:-metabase}
       - MB_DB_PASS=${METABASE_POSTGRES_PASSWORD:-metabase_password}
       - MB_DB_HOST=metabase-postgres
       - MB_ENCRYPTION_SECRET_KEY=${METABASE_ENCRYPTION_SECRET_KEY:-your-secret-key-here}
       - MB_JETTY_HOST=0.0.0.0
-      - MB_JETTY_PORT=3000
+      - MB_JETTY_PORT=${METABASE_PORT:-3000}
     volumes:
       - metabase_data:/metabase-data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:${METABASE_PORT:-3000}/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
 
-  store-api:
-    build: ./store-api
-    container_name: store-api
-    restart: unless-stopped
-    depends_on:
-      store-postgres:
-        condition: service_healthy
-    environment:
-      - PORT=3001
-      - DB_HOST=store-postgres
-      - DB_PORT=5432
-      - DB_NAME=${STORE_POSTGRES_DB:-store}
-      - DB_USER=${STORE_POSTGRES_USER:-store}
-      - DB_PASSWORD=${STORE_POSTGRES_PASSWORD:-store_password}
-    ports:
-      - "8080:3001"
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 volumes:
-  postgres_data:
+  n8n_internal_db_data:
   n8n_data:
   metabase_postgres_data:
   metabase_data:
-  business_postgres_data:
-  store_postgres_data:
+  external_db_data:
+  twilio_mock_postgres_data:
 
 networks:
   default:

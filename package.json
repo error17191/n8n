@@ -1,0 +1,16 @@
+{
+	"name": "n8n-server",
+	"version": "1.0.0",
+	"description": "n8n server with external databases and Twilio mock",
+	"type": "module",
+	"scripts": {
+		"seed": "node seed-db.js"
+	},
+	"dependencies": {
+		"@faker-js/faker": "^8.4.1",
+		"pg": "^8.11.3"
+	}
+}
+
+
+

@@ -1,5 +1,5 @@
 {
-	"name": "store-api",
+	"name": "twilio-mock",
 	"version": "1.0.0",
 	"description": "Minimal API to store incoming payloads into Postgres JSONB",
 	"main": "index.js",
@@ -13,3 +13,6 @@
 		"raw-body": "^2.5.2"
 	}
 }
+
+
+
